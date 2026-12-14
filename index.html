@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>編隊飛行控制 Formation Flying — 相對軌道要素與 J2 編隊保持</title>
+<style>
+:root{--bg:#070b16;--panel:#101830;--panel2:#0b1226;--ink:#e8eefc;--mut:#9fb0d8;--acc:#5fd0ff;--acc2:#ffb35c;--ok:#57e6a3;--bad:#ff7a7a;--line:#26335e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1100px 600px at 80% -10%,#16265a 0,var(--bg) 55%);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;line-height:1.55}
+header{padding:26px 18px 8px;max-width:1180px;margin:auto}
+h1{margin:0;font-size:clamp(24px,4.5vw,38px);letter-spacing:.02em}
+h1 .en{color:var(--acc);font-size:.55em;display:block;letter-spacing:.14em;text-transform:uppercase}
+.sub{color:var(--mut);max-width:820px}
+main{max-width:1180px;margin:auto;padding:12px 18px 30px;display:grid;grid-template-columns:340px 1fr;gap:16px}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.card h2{margin:0 0 10px;font-size:17px;color:var(--acc)}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 2px}
+label b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select,button{background:#16224a;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px 11px;font-size:14px;cursor:pointer}
+button:hover{border-color:var(--acc)}button.primary{background:#0e4d6e;border-color:var(--acc)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+canvas{width:100%;height:auto;background:#050914;border:1px solid var(--line);border-radius:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.stat{background:#0a1230;border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{font-size:12px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+.note{font-size:13px;color:var(--mut)}code{color:var(--acc2);font-family:ui-monospace,Menlo,monospace;font-size:.92em}
+.eq{background:#0a1230;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:ui-monospace,Menlo,monospace;font-size:13px;overflow-x:auto;white-space:pre}
+footer{max-width:1180px;margin:auto;padding:0 18px 34px;color:var(--mut);font-size:13px}
+.pill{display:inline-block;padding:1px 9px;border-radius:99px;border:1px solid var(--line);font-size:12px}
+.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.bad{color:var(--bad);border-color:var(--bad)}
+</style>
+</head>
+<body>
+<header>
+<h1><span class="en">Formation Flying · Relative Orbital Elements · J2</span>編隊飛行控制</h1>
+<p class="sub">主星（chief）圓軌道參考系下，用 Hill／Clohessy–Wiltshire（CW）線性相對運動方程解析傳播副星（deputy）軌跡，換算相對軌道要素（ROE），並估算地球扁率 J<sub>2</sub> 差分攝動造成的編隊漂移與保持 Δv 預算。拖動滑桿即時重算；試試「週期條件」按鈕看沿軌漂移如何消失。</p>
+</header>
+<main>
+<section class="card" aria-label="參數控制">
+<h2>主星軌道與初始相對狀態</h2>
+<label>主星高度 altitude <b id="v-alt"></b></label>
+<input type="range" id="in-alt" min="300" max="2000" step="10" value="550">
+<label>軌道傾角 inclination <b id="v-inc"></b></label>
+<input type="range" id="in-inc" min="0" max="98" step="0.5" value="53">
+<label>初始徑向偏移 x₀（天頂方向） <b id="v-x0"></b></label>
+<input type="range" id="in-x0" min="-2000" max="2000" step="10" value="500">
+<label>初始沿軌偏移 y₀（飛行方向） <b id="v-y0"></b></label>
+<input type="range" id="in-y0" min="-3000" max="3000" step="10" value="0">
+<label>初始法向偏移 z₀（軌道面外） <b id="v-z0"></b></label>
+<input type="range" id="in-z0" min="-2000" max="2000" step="10" value="300">
+<label>初始徑向速度 vx₀ <b id="v-vx0"></b></label>
+<input type="range" id="in-vx0" min="-3" max="3" step="0.05" value="0">
+<label>初始沿軌速度 vy₀ <b id="v-vy0"></b></label>
+<input type="range" id="in-vy0" min="-3" max="3" step="0.05" value="-1.1">
+<label>初始法向速度 vz₀ <b id="v-vz0"></b></label>
+<input type="range" id="in-vz0" min="-3" max="3" step="0.05" value="0">
+<label>傳播圈數 orbits <b id="v-orbits"></b></label>
+<input type="range" id="in-orbits" min="1" max="10" step="1" value="3">
+<label>投影平面 view</label>
+<select id="in-view">
+<option value="xy">x–y（徑向–沿軌）</option>
+<option value="xz">x–z（徑向–法向）</option>
+<option value="zy">z–y（法向–沿軌）</option>
+</select>
+<div class="btnrow">
+<button class="primary" id="btn-periodic">套用週期條件 vy₀ = −2n·x₀</button>
+</div>
+<div class="btnrow" id="presets">
+<button data-preset="pco">投影圓編隊 PCO</button>
+<button data-preset="train">沿軌列車</button>
+<button data-preset="helix">螺旋編隊</button>
+<button data-preset="drift">漂移示範</button>
+</div>
+<p class="note">座標：x 徑向向外、y 沿軌向前、z 沿軌道角動量方向（LVLH）。CW 方程假設主星圓軌道、相對距離 ≪ 軌道半徑。</p>
+</section>
+
+<section>
+<div class="card">
+<h2>相對運動軌跡（主星位於原點） <span id="drift-pill" class="pill"></span></h2>
+<canvas id="cv" width="760" height="520" aria-label="相對運動軌跡圖"></canvas>
+<div class="stats">
+<div class="stat"><div class="k">平均運動 n</div><div class="v" id="st-n">–</div><div class="u">rad/s · 週期 <span id="st-period">–</span> min</div></div>
+<div class="stat"><div class="k">半長軸差 δa</div><div class="v" id="st-da">–</div><div class="u">m（0 ⇒ 無長期漂移）</div></div>
+<div class="stat"><div class="k">沿軌漂移率</div><div class="v" id="st-drift">–</div><div class="u">m / 圈</div></div>
+<div class="stat"><div class="k">相對距離範圍</div><div class="v" id="st-dist">–</div><div class="u">m（min–max）</div></div>
+<div class="stat"><div class="k">J₂ 差分節點漂移</div><div class="v" id="st-j2">–</div><div class="u">°/day（副星 − 主星）</div></div>
+<div class="stat"><div class="k">編隊保持 Δv 預算</div><div class="v" id="st-dv">–</div><div class="u">m/s / 年（估算）</div></div>
+</div>
+</div>
+
+<div class="card" style="margin-top:16px">
+<h2>相對軌道要素 ROE 與 J₂ 差分攝動</h2>
+<table>
+<thead><tr><th>量</th><th>值</th><th>物理意義</th></tr></thead>
+<tbody id="roe-body"></tbody>
+</table>
+<p class="note">ROE 採 D'Amico 準非奇異定義的線性化映射（本頁符號約定下）：δa = 4x₀/a + 2vy₀/(na)、δλ = (y₀ − 2vx₀/n)/a、δe<sub>x</sub> = x₀/a、δe<sub>y</sub> = −vx₀/(na)、δi<sub>x</sub> = z₀/a、δi<sub>y</sub> = −vz₀/(na)。面內相對橢圓長短軸比恆為 2:1（沿軌:徑向）。</p>
+<div class="eq">CW 方程:  x'' − 2n·y' − 3n²x = 0
+          y'' + 2n·x' = 0
+          z'' + n²z = 0
+週期（無漂移）條件:  vy₀ = −2n·x₀   ⇔   δa = 0
+長期漂移率:  ẏ_sec = −6n·x₀ − 3·vy₀ = −(3/2)·n·δa
+J₂ 節點進動:  Ω̇ = −(3/2)·J₂·(Rₑ/p)²·n·cos i</div>
+<p class="note">Δv 預算由三部分組成：抵消 J₂ 差分節點進動（連續等效 v·sin i·|ΔΩ̇|）、修正 δa 的沿軌機動（每次 ≈ (v/2)·|δa|/a，每月一次）、δi 的影響經差分節點進動計入第一項。真實任務還需計入大氣阻力差、太陽輻射壓與導航誤差，此處僅為教學估算。</p>
+</div>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本網站為非營利教育用途之教學模型。CW 線性化、ROE 映射與 J₂ 一階長期項皆為近似／示意模型，未計入大氣阻力、第三體、輻射壓與高階重力場；Δv 數字僅供概念理解，不可用於真實任務設計或飛行動力學作業的最終依據。</p>
+</footer>
+
+<script>
+'use strict';
+/* ================= 核心演算法：CW 相對運動 + ROE + J2 ================= */
+var MU = 3.986004418e14;      // 地球重力參數 m^3/s^2
+var RE = 6378137;             // 地球赤道半徑 m
+var J2 = 1.08262668e-3;       // 地球扁率係數
+
+function meanMotion(a){ return Math.sqrt(MU/(a*a*a)); }
+function orbitalPeriod(a){ return 2*Math.PI/meanMotion(a); }
+
+/* CW 狀態轉移矩陣 Φ(t)：state = [x,y,z,vx,vy,vz]（m, m/s），n 為主星平均運動 */
+function cwSTM(n,t){
+  var c=Math.cos(n*t), s=Math.sin(n*t);
+  return [
+    [4-3*c,      0, 0,  s/n,        2*(1-c)/n,    0],
+    [6*(s-n*t),  1, 0, -2*(1-c)/n,  (4*s-3*n*t)/n,0],
+    [0,          0, c,  0,          0,            s/n],
+    [3*n*s,      0, 0,  c,          2*s,          0],
+    [6*n*(c-1),  0, 0, -2*s,        4*c-3,        0],
+    [0,          0,-n*s,0,          0,            c]
+  ];
+}
+function cwPropagate(state,n,t){
+  var P=cwSTM(n,t), out=[0,0,0,0,0,0];
+  for(var i=0;i<6;i++){ var acc=0; for(var j=0;j<6;j++) acc+=P[i][j]*state[j]; out[i]=acc; }
+  return out;
+}
+/* 週期（無長期漂移）條件與漂移率 */
+function periodicVy(x0,n){ return -2*n*x0; }
+function secularDriftRate(state,n){ return -6*n*state[0]-3*state[4]; } // m/s
+/* 半長軸差（m）：由能量差推導 δa = 4x + 2vy/n，週期條件 ⇔ δa=0 */
+function deltaA(state,n){ return 4*state[0]+2*state[4]/n; }
+
+/* 狀態 -> 相對軌道要素（無因次 δa,δλ,δex,δey,δix,δiy；另附公尺版） */
+function roeFromState(state,a,n){
+  var x=state[0],y=state[1],z=state[2],vx=state[3],vy=state[4],vz=state[5];
+  return {
+    da:  (4*x + 2*vy/n)/a,
+    dlam:(y - 2*vx/n)/a,
+    dex: x/a,
+    dey: -vx/(n*a),
+    dix: z/a,
+    diy: -vz/(n*a),
+    da_m: 4*x + 2*vy/n,
+    dlam_m: y - 2*vx/n
+  };
+}
+/* ROE -> 狀態（roeFromState 的逆映射，取相位 u=0 的瞬時狀態） */
+function stateFromROE(roe,a,n){
+  var x  = a*roe.dex;
+  var vx = -n*a*roe.dey;
+  var vy = n*(a*roe.da - 4*x)/2;
+  var y  = a*roe.dlam + 2*vx/n;
+  var z  = a*roe.dix;
+  var vz = -n*a*roe.diy;
+  return [x,y,z,vx,vy,vz];
+}
+
+/* J2 一階長期攝動率（rad/s）：節點進動、近地點進動、平均運動修正 */
+function j2Rates(a,e,incRad){
+  var p=a*(1-e*e), n=meanMotion(a), ci=Math.cos(incRad);
+  var f=1.5*J2*Math.pow(RE/p,2)*n;
+  return {
+    raanDot: -f*ci,
+    argpDot: 0.5*f*(5*ci*ci-1),
+    nCorr:   n*(1+0.75*J2*Math.pow(RE/p,2)*Math.sqrt(1-e*e)*(3*ci*ci-1))
+  };
+}
+/* 差分 J2：副星 (a+da, i+di) 與主星的進動率差（中央差分數值微分） */
+function diffJ2(a,e,incRad,da,diRad){
+  var chief=j2Rates(a,e,incRad), dep=j2Rates(a+da,e,incRad+diRad);
+  return {
+    dRaanDot: dep.raanDot-chief.raanDot,
+    dArgpDot: dep.argpDot-chief.argpDot,
+    chief: chief, deputy: dep
+  };
+}
+/* 編隊保持 Δv 預算（m/s/年）：節點漂移抵消 + δa 修正 + 面外修正 */
+function dvBudget(opts){
+  var a=opts.a, inc=opts.incRad, da=opts.da_m||0, di=opts.diRad||0;
+  var perYear=opts.secondsPerYear||365.25*86400;
+  var v=Math.sqrt(MU/a);
+  var d=diffJ2(a,0,inc,da,di);
+  var nodal = v*Math.abs(Math.sin(inc))*Math.abs(d.dRaanDot)*perYear; // 連續等效
+  var alongTrackPerFix = 0.5*v*Math.abs(da)/a;                        // 單次修正 δa
+  var fixesPerYear = opts.fixesPerYear||12;
+  var alongTrack = alongTrackPerFix*fixesPerYear;
+  var plane = 0; // 靜態 δi 為編隊幾何、不需每月修正；其 J2 漂移已含於節點項
+  return {
+    nodalPerYear:nodal, alongTrackPerYear:alongTrack, planePerYear:plane,
+    alongTrackPerFix:alongTrackPerFix,
+    totalPerYear:nodal+alongTrack+plane,
+    dRaanDot:d.dRaanDot, dArgpDot:d.dArgpDot
+  };
+}
+
+/* 完整模擬：傳播軌跡 + 統計 */
+function simulate(params){
+  var a=RE+params.altKm*1000, n=meanMotion(a), T=orbitalPeriod(a);
+  var state0=params.state.slice();
+  var orbits=params.orbits||3, steps=params.steps||720;
+  var pts=[], minD=Infinity, maxD=0;
+  for(var i=0;i<=steps;i++){
+    var t=T*orbits*i/steps, st=cwPropagate(state0,n,t);
+    pts.push({t:t,x:st[0],y:st[1],z:st[2],vx:st[3],vy:st[4],vz:st[5]});
+    var d=Math.hypot(st[0],st[1],st[2]);
+    if(d<minD)minD=d; if(d>maxD)maxD=d;
+  }
+  var roe=roeFromState(state0,a,n);
+  var diRad=Math.hypot(roe.dix,roe.diy); // 面外傾角差量級
+  var dv=dvBudget({a:a,incRad:params.incDeg*Math.PI/180,da_m:roe.da_m,diRad:diRad});
+  var after1=cwPropagate(state0,n,T);
+  return {
+    a:a,n:n,period:T,points:pts,minDist:minD,maxDist:maxD,
+    roe:roe,dv:dv,driftPerOrbit:secularDriftRate(state0,n)*T,
+    driftRate:secularDriftRate(state0,n),
+    closureError:Math.hypot(after1[0]-state0[0],after1[1]-state0[1],after1[2]-state0[2]),
+    periodicVy:periodicVy(state0[0],n),
+    chiefJ2:j2Rates(a,0,params.incDeg*Math.PI/180)
+  };
+}
+
+/* ================= UI ================= */
+var $=function(id){return document.getElementById(id);};
+var state={altKm:550,incDeg:53,x0:500,y0:0,z0:300,vx0:0,vy0:-1.1,vz0:0,orbits:3,view:'xy'};
+var lastResult=null;
+
+function fmt(x,d){ return (x===null||x===undefined||!isFinite(x))?'–':Number(x).toFixed(d===undefined?2:d); }
+function readInputs(){
+  state.altKm=parseFloat($('in-alt').value); state.incDeg=parseFloat($('in-inc').value);
+  state.x0=parseFloat($('in-x0').value); state.y0=parseFloat($('in-y0').value); state.z0=parseFloat($('in-z0').value);
+  state.vx0=parseFloat($('in-vx0').value); state.vy0=parseFloat($('in-vy0').value); state.vz0=parseFloat($('in-vz0').value);
+  state.orbits=parseInt($('in-orbits').value,10); state.view=$('in-view').value;
+  $('v-alt').textContent=state.altKm+' km'; $('v-inc').textContent=fmt(state.incDeg,1)+'°';
+  $('v-x0').textContent=state.x0+' m'; $('v-y0').textContent=state.y0+' m'; $('v-z0').textContent=state.z0+' m';
+  $('v-vx0').textContent=fmt(state.vx0)+' m/s'; $('v-vy0').textContent=fmt(state.vy0)+' m/s'; $('v-vz0').textContent=fmt(state.vz0)+' m/s';
+  $('v-orbits').textContent=state.orbits+' 圈';
+}
+function draw(res){
+  var cv=$('cv'); if(!cv||!cv.getContext) return;
+  var ctx=null; try{ ctx=cv.getContext('2d'); }catch(e){ ctx=null; }
+  if(!ctx) return;
+  var W=cv.width,H=cv.height; ctx.clearRect(0,0,W,H);
+  var ax={xy:['y','x','沿軌 y (m)','徑向 x (m)'],xz:['z','x','法向 z (m)','徑向 x (m)'],zy:['y','z','沿軌 y (m)','法向 z (m)']}[state.view];
+  var pts=res.points, maxAbs=100;
+  pts.forEach(function(p){ maxAbs=Math.max(maxAbs,Math.abs(p[ax[0]]),Math.abs(p[ax[1]])); });
+  maxAbs*=1.15;
+  var cx=W/2, cy=H/2, scale=Math.min(W,H)/2/maxAbs;
+  ctx.strokeStyle='#26335e'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(0,cy); ctx.lineTo(W,cy); ctx.moveTo(cx,0); ctx.lineTo(cx,H); ctx.stroke();
+  ctx.strokeStyle='rgba(95,208,255,.18)';
+  [0.25,0.5,0.75,1].forEach(function(f){ ctx.beginPath(); ctx.arc(cx,cy,maxAbs*f*scale,0,2*Math.PI); ctx.stroke(); });
+  // 軌跡（顏色隨時間漸變）
+  for(var i=1;i<pts.length;i++){
+    var f=i/pts.length;
+    ctx.strokeStyle='hsl('+(200-140*f)+',90%,'+(55+15*f)+'%)'; ctx.lineWidth=2;
+    ctx.beginPath();
+    ctx.moveTo(cx+pts[i-1][ax[0]]*scale, cy-pts[i-1][ax[1]]*scale);
+    ctx.lineTo(cx+pts[i][ax[0]]*scale,   cy-pts[i][ax[1]]*scale);
+    ctx.stroke();
+  }
+  // 主星與起訖點
+  ctx.fillStyle='#ffb35c'; ctx.beginPath(); ctx.arc(cx,cy,6,0,2*Math.PI); ctx.fill();
+  ctx.fillStyle='#e8eefc'; ctx.font='13px sans-serif'; ctx.fillText('主星 chief',cx+10,cy-8);
+  var p0=pts[0], p1=pts[pts.length-1];
+  ctx.fillStyle='#57e6a3'; ctx.beginPath(); ctx.arc(cx+p0[ax[0]]*scale,cy-p0[ax[1]]*scale,5,0,2*Math.PI); ctx.fill();
+  ctx.fillText('起點',cx+p0[ax[0]]*scale+8,cy-p0[ax[1]]*scale-6);
+  ctx.fillStyle='#ff7a7a'; ctx.beginPath(); ctx.arc(cx+p1[ax[0]]*scale,cy-p1[ax[1]]*scale,5,0,2*Math.PI); ctx.fill();
+  ctx.fillText('終點',cx+p1[ax[0]]*scale+8,cy-p1[ax[1]]*scale+14);
+  ctx.fillStyle='#9fb0d8';
+  ctx.fillText(ax[2]+' →',W-130,H-12); ctx.fillText('↑ '+ax[3],10,20);
+  ctx.fillText('±'+Math.round(maxAbs)+' m',10,H-12);
+}
+function render(){
+  readInputs();
+  var res=simulate({altKm:state.altKm,incDeg:state.incDeg,orbits:state.orbits,
+    state:[state.x0,state.y0,state.z0,state.vx0,state.vy0,state.vz0]});
+  lastResult=res;
+  draw(res);
+  $('st-n').textContent=res.n.toExponential(3);
+  $('st-period').textContent=fmt(res.period/60,1);
+  $('st-da').textContent=fmt(res.roe.da_m,1);
+  $('st-drift').textContent=fmt(res.driftPerOrbit,1);
+  $('st-dist').textContent=Math.round(res.minDist)+'–'+Math.round(res.maxDist);
+  $('st-j2').textContent=fmt(res.dv.dRaanDot*86400*180/Math.PI,5);
+  $('st-dv').textContent=fmt(res.dv.totalPerYear,3);
+  var pill=$('drift-pill');
+  if(Math.abs(res.roe.da_m)<5){ pill.textContent='近週期編隊（δa≈0）'; pill.className='pill ok'; }
+  else { pill.textContent='存在長期漂移 δa='+fmt(res.roe.da_m,0)+' m'; pill.className='pill bad'; }
+  var rows=[
+    ['δa（半長軸差）',fmt(res.roe.da_m,2)+' m','能量差；≠0 造成沿軌長期漂移'],
+    ['δλ（平均經度差）',fmt(res.roe.dlam_m,2)+' m','面內橢圓中心沿軌偏移'],
+    ['δe 向量 (δex, δey)','('+res.roe.dex.toExponential(2)+', '+res.roe.dey.toExponential(2)+')','面內相對橢圓大小與相位，振幅 '+fmt(Math.hypot(res.roe.dex,res.roe.dey)*res.a,1)+' m'],
+    ['δi 向量 (δix, δiy)','('+res.roe.dix.toExponential(2)+', '+res.roe.diy.toExponential(2)+')','面外振盪，振幅 '+fmt(Math.hypot(res.roe.dix,res.roe.diy)*res.a,1)+' m'],
+    ['主星 J₂ 節點進動 Ω̇',fmt(res.chiefJ2.raanDot*86400*180/Math.PI,3)+' °/day','太陽同步軌道靠此進動追蹤太陽'],
+    ['差分節點進動 ΔΩ̇',fmt(res.dv.dRaanDot*86400*180/Math.PI,6)+' °/day','δa 與 δi 造成的編隊面外漂移源'],
+    ['Δv：節點漂移抵消',fmt(res.dv.nodalPerYear,3)+' m/s/年','連續等效 v·sin i·|ΔΩ̇|'],
+    ['Δv：δa 修正（每月）',fmt(res.dv.alongTrackPerYear,3)+' m/s/年','單次 '+fmt(res.dv.alongTrackPerFix,4)+' m/s'],
+    ['Δv：面外（靜態 δi）',fmt(res.dv.planePerYear,3)+' m/s/年','幾何偏移不需持續修正，漂移含於節點項'],
+    ['一圈後閉合誤差',fmt(res.closureError,2)+' m','週期編隊應 ≈ 0']
+  ];
+  $('roe-body').innerHTML=rows.map(function(r){
+    return '<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td style="text-align:left;color:var(--mut)">'+r[2]+'</td></tr>';
+  }).join('');
+}
+function setInputs(p){
+  if(p.altKm!==undefined)$('in-alt').value=p.altKm;
+  if(p.incDeg!==undefined)$('in-inc').value=p.incDeg;
+  ['x0','y0','z0','vx0','vy0','vz0'].forEach(function(k){ if(p[k]!==undefined)$('in-'+k).value=p[k]; });
+  if(p.orbits!==undefined)$('in-orbits').value=p.orbits;
+  render();
+}
+var PRESETS={
+  pco:  function(){ var n=meanMotion(RE+state.altKm*1000); return {x0:500,y0:0,z0:866,vx0:0,vy0:periodicVy(500,n),vz0:0}; },
+  train:function(){ return {x0:0,y0:1500,z0:0,vx0:0,vy0:0,vz0:0}; },
+  helix:function(){ var n=meanMotion(RE+state.altKm*1000); return {x0:400,y0:0,z0:0,vx0:0,vy0:periodicVy(400,n),vz0:n*800}; },
+  drift:function(){ return {x0:500,y0:0,z0:0,vx0:0,vy0:0,vz0:0}; }
+};
+['in-alt','in-inc','in-x0','in-y0','in-z0','in-vx0','in-vy0','in-vz0','in-orbits','in-view'].forEach(function(id){
+  $(id).addEventListener('input',render); $(id).addEventListener('change',render);
+});
+$('btn-periodic').addEventListener('click',function(){
+  readInputs(); var n=meanMotion(RE+state.altKm*1000);
+  $('in-vy0').value=periodicVy(state.x0,n).toFixed(3); render();
+});
+Array.prototype.forEach.call(document.querySelectorAll('#presets button'),function(b){
+  b.addEventListener('click',function(){ readInputs(); setInputs(PRESETS[b.getAttribute('data-preset')]()); });
+});
+render();
+
+window.__app={
+  MU:MU,RE:RE,J2:J2,meanMotion:meanMotion,orbitalPeriod:orbitalPeriod,
+  cwSTM:cwSTM,cwPropagate:cwPropagate,periodicVy:periodicVy,
+  secularDriftRate:secularDriftRate,deltaA:deltaA,
+  roeFromState:roeFromState,stateFromROE:stateFromROE,
+  j2Rates:j2Rates,diffJ2:diffJ2,dvBudget:dvBudget,simulate:simulate,
+  getState:function(){return state;},getResult:function(){return lastResult;},
+  setInputs:setInputs,render:render
+};
+</script>
+</body>
+</html>
